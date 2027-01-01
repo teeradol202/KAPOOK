@@ -82,10 +82,12 @@ function showApp(){ $('loginView').classList.add('hidden');$('appView').classLis
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function loadBase(){
  const {data:mem,error}=await sb.from('household_members').select('household_id,user_id,role').eq('user_id',user.id).single();
- if(error||!mem)throw new Error('ไม่พบสมาชิกของบัญชีนี้ใน household_members');
+ if(error)throw new Error(`อ่าน household_members ไม่สำเร็จ [${error.code||'ไม่มีรหัส'}]: ${error.message}${error.details?' | '+error.details:''}${error.hint?' | hint: '+error.hint:''}`);
+ if(!mem)throw new Error('ไม่พบแถวสมาชิกของบัญชีที่เข้าสู่ระบบใน household_members (ไม่พบข้อมูล)');
  householdId=mem.household_id;
  const {data:members,error:me}=await sb.from('household_members').select('user_id,role').eq('household_id',householdId);
- if(me||!members||members.length!==2)throw new Error('ไม่พบสมาชิกครบ 2 คนในครัวเรือน');
+ if(me)throw new Error(`อ่านรายชื่อสมาชิกใน household_members ไม่สำเร็จ [${me.code||'ไม่มีรหัส'}]: ${me.message}`);
+ if(!members||members.length!==2)throw new Error(`พบสมาชิก ${members?.length??0} คน แต่ระบบต้องการ 2 คน`);
  const owner=members.find(x=>x.role==='owner'), member=members.find(x=>x.role==='member');
  if(!owner||!member)throw new Error('role สมาชิกไม่ตรงกับ owner/member กรุณาตรวจสอบ household_members');
  theeId=owner.user_id;beamId=member.user_id;role=mem.role;
