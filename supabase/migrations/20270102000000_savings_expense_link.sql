@@ -20,7 +20,7 @@ create index if not exists savings_contributions_transaction_idx
   on public.savings_contributions(transaction_id);
 
 -- Backfill existing savings history as expenses exactly once.
-do $
+do $$
 declare
   c record;
   v_thee uuid;
@@ -58,7 +58,7 @@ begin
     set transaction_id = v_transaction_id
     where id = c.id;
   end loop;
-end $;
+end $$;
 
 -- Keep contribution and linked expense in the same household.
 drop policy if exists "Household members can manage savings contributions" on public.savings_contributions;
