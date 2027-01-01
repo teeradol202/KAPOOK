@@ -22,7 +22,7 @@
 </div>
 <div id="appView" class="wrap hidden">
  <header class="top"><div class="brand"><div class="logo">♡</div><div><h1>ธี & บีม</h1><p>บันทึกเรื่องเงินของเราด้วยกัน</p></div></div><div class="userbar"><span class="pill" id="whoami"></span><button class="ghost" id="logoutBtn">ออกจากระบบ</button></div></header>
- <nav class="tabs"><button class="active" data-tab="overview">ภาพรวม</button><button data-tab="transactions">รายการ</button><button data-tab="categories">หมวดหมู่</button><button data-tab="split">หารค่าใช้จ่าย</button></nav>
+ <nav class="tabs"><button class="active" data-tab="overview">ภาพรวม</button><button data-tab="transactions">บันทึกรายการ</button><button data-tab="categories">หมวดหมู่</button><button data-tab="split">หารค่าใช้จ่าย</button><button data-tab="savings">เงินเก็บ</button></nav>
  <div id="appMsg" class="notice hidden"></div>
  <section id="overview" class="tabpage">
   <div class="grid">
@@ -129,8 +129,8 @@ function renderCats(){
  $('catList').innerHTML=cats.length?cats.map(c=>`<div class="item"><div><b>${esc(c.name)}</b><small>${c.type==='income'?'รายรับ':'รายจ่าย'}</small></div><button class="danger" onclick="disableCat('${c.id}')">ปิดใช้งาน</button></div>`).join(''):'<div class="empty">ยังไม่มีหมวดหมู่</div>';
 }
 function openForm(t=null){
- $('txnForm').classList.remove('hidden');$('editId').value=t?.id||'';$('type').value=t?.transaction_type||'expense';$('date').value=t?.transaction_date||new Date().toISOString().slice(0,10);$('description').value=t?.description||'';$('amount').value=t?.amount||'';$('payer').value=t?.paid_by===beamId?'beam':'thee';$('splitMode').value=t?.split_mode||'equal';$('note').value=t?.note||'';fillCategorySelect();$('category').value=t?.category_id||'';
- if(t){const a=Number(t.amount)||1;$('theePct').value=Math.round(Number(t.thee_share)/a*100)}else $('theePct').value=50;
+ $('txnForm').classList.remove('hidden');$('editId').value=t?.id||'';$('type').value=t?.transaction_type||'expense';$('date').value=t?.transaction_date||new Date().toISOString().slice(0,10);$('description').value=t?.description||'';$('amount').value=t?.amount||'';$('payer').value=t?.paid_by===beamId?'beam':'thee';$('splitMode').value=t?.split_mode||'personal';$('note').value=t?.note||'';fillCategorySelect();$('category').value=t?.category_id||'';
+ if(t){const a=Number(t.amount)||1;$('theePct').value=Math.round(Number(t.thee_share)/a*100)}else $('theePct').value=100;
  $('customWrap').classList.toggle('hidden',$('splitMode').value!=='custom');window.scrollTo({top:0,behavior:'smooth'});
 }
 window.editTxn=id=>{const t=rows.find(x=>x.id===id);if(t){switchTab('transactions');openForm(t)}};
@@ -138,9 +138,9 @@ window.deleteTxn=async id=>{if(!confirm('ลบรายการนี้ใช
 window.disableCat=async id=>{if(!confirm('ปิดใช้งานหมวดหมู่นี้? ประวัติเดิมจะยังอยู่'))return;const {error}=await sb.from('categories').update({is_active:false}).eq('id',id).eq('household_id',householdId);if(error)return msg(error.message,true);await loadCats();msg('ปิดใช้งานหมวดหมู่แล้ว')};
 async function saveTxn(){
  const id=$('editId').value,type=$('type').value,amount=Number($('amount').value),mode=$('splitMode').value,payer=$('payer').value;
- if(!$('description').value.trim()||!amount||amount<=0||!$('date').value)return msg('กรุณากรอกรายละเอียด วันที่ และจำนวนเงินให้ถูกต้อง',true);
+ if(!Number.isFinite(amount)||amount<=0||!$('date').value)return msg('กรุณากรอกวันที่และจำนวนเงินให้ถูกต้อง',true);
  let tp=50;if(mode==='personal')tp=payer==='thee'?100:0;else if(mode==='custom')tp=Math.min(100,Math.max(0,Number($('theePct').value)));
- const payload={household_id:householdId,category_id:$('category').value||null,transaction_type:type,description:$('description').value.trim(),amount,transaction_date:$('date').value,paid_by:payer==='thee'?theeId:beamId,split_mode:mode,thee_share:Number((amount*tp/100).toFixed(2)),beam_share:Number((amount*(100-tp)/100).toFixed(2)),note:$('note').value.trim()||null,updated_at:new Date().toISOString()};
+ const payload={household_id:householdId,category_id:$('category').value||null,transaction_type:type,description:$('description').value.trim()||cats.find(c=>c.id===$('category').value)?.name||'รายการไม่มีรายละเอียด',amount,transaction_date:$('date').value,paid_by:payer==='thee'?theeId:beamId,split_mode:mode,thee_share:Number((amount*tp/100).toFixed(2)),beam_share:Number((amount*(100-tp)/100).toFixed(2)),note:$('note').value.trim()||null,updated_at:new Date().toISOString()};
  const q=id?sb.from('transactions').update(payload).eq('id',id).eq('household_id',householdId):sb.from('transactions').insert(payload);
  const {error}=await q;if(error)return msg(error.message,true);
  $('txnForm').classList.add('hidden');await loadTxns();msg('บันทึกข้อมูลเรียบร้อย');
