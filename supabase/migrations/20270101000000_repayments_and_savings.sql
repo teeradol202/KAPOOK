@@ -1,32 +1,18 @@
 -- KAPOOK: repayment history and shared savings goals
 -- Run this migration in Supabase SQL Editor. Existing finance data is untouched.
 
-create table if not exists public.settlement_payments (
-  id uuid primary key default gen_random_uuid(),
-  household_id uuid not null references public.households(id) on delete cascade,
-  paid_by uuid not null references auth.users(id),
-  paid_to uuid not null references auth.users(id),
-  amount numeric(14,2) not null check (amount > 0),
-  payment_date date not null default current_date,
-  note text,
-  created_at timestamptz not null default now(),
-  constraint settlement_payments_different_people check (paid_by <> paid_to)
-);
+-- Use the existing settlements ledger for repayments; do not create a duplicate payment table.
+alter table public.settlements enable row level security;
+grant select, insert, update, delete on public.settlements to authenticated;
 
-create index if not exists settlement_payments_household_date_idx
-  on public.settlement_payments(household_id, payment_date desc);
-
-alter table public.settlement_payments enable row level security;
-grant select, insert, update, delete on public.settlement_payments to authenticated;
-
-drop policy if exists "Household members can manage repayment payments" on public.settlement_payments;
-create policy "Household members can manage repayment payments"
-on public.settlement_payments for all to authenticated
+drop policy if exists "Household members can manage settlements" on public.settlements;
+create policy "Household members can manage settlements"
+on public.settlements for all to authenticated
 using (public.is_household_member(household_id))
 with check (
   public.is_household_member(household_id)
-  and exists (select 1 from public.household_members m where m.household_id = settlement_payments.household_id and m.user_id = settlement_payments.paid_by)
-  and exists (select 1 from public.household_members m where m.household_id = settlement_payments.household_id and m.user_id = settlement_payments.paid_to)
+  and exists (select 1 from public.household_members m where m.household_id = settlements.household_id and m.user_id = settlements.from_user)
+  and exists (select 1 from public.household_members m where m.household_id = settlements.household_id and m.user_id = settlements.to_user)
 );
 
 create table if not exists public.savings_goals (
