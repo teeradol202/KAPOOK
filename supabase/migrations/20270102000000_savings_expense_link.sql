@@ -19,6 +19,47 @@ end $$;
 create index if not exists savings_contributions_transaction_idx
   on public.savings_contributions(transaction_id);
 
+-- Backfill existing savings history as expenses exactly once.
+do $
+declare
+  c record;
+  v_thee uuid;
+  v_beam uuid;
+  v_transaction_id uuid;
+begin
+  for c in
+    select sc.id, sc.household_id, sc.goal_id, sc.contributed_by,
+           sc.amount, sc.contribution_date, sg.name as goal_name
+    from public.savings_contributions sc
+    join public.savings_goals sg on sg.id = sc.goal_id
+    where sc.transaction_id is null
+  loop
+    select user_id into v_thee
+    from public.household_members
+    where household_id = c.household_id and role = 'owner'
+    limit 1;
+    select user_id into v_beam
+    from public.household_members
+    where household_id = c.household_id and role = 'member'
+    limit 1;
+
+    insert into public.transactions (
+      household_id, category_id, transaction_type, description, amount,
+      transaction_date, paid_by, split_mode, thee_share, beam_share, note
+    ) values (
+      c.household_id, null, 'expense', 'เติมเงินเป้าหมาย: ' || c.goal_name,
+      c.amount, c.contribution_date, c.contributed_by, 'personal',
+      case when c.contributed_by = v_thee then c.amount else 0 end,
+      case when c.contributed_by = v_beam then c.amount else 0 end,
+      'เติมเงินเข้าเป้าหมายเงินเก็บ'
+    ) returning id into v_transaction_id;
+
+    update public.savings_contributions
+    set transaction_id = v_transaction_id
+    where id = c.id;
+  end loop;
+end $;
+
 -- Keep contribution and linked expense in the same household.
 drop policy if exists "Household members can manage savings contributions" on public.savings_contributions;
 create policy "Household members can manage savings contributions"
