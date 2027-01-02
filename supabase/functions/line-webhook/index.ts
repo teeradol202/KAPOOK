@@ -93,7 +93,7 @@ async function handle(event: any) {
   }
 
   // Edit the current draft before confirmation.
-  if (/^(หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(text) || /^ธี\s*\d+(?:\\.\d{1,2})?\s*(?:บาท)?\s*บีม\s*\d+(?:\\.\d{1,2})?$/.test(text)) {
+  if (/^(หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(text) || /^ธี\s*\d+(?:\.\d{1,2})?\s*(?:บาท)?\s*บีม\s*\d+(?:\.\d{1,2})?$/.test(text)) {
     const drafts = await data(await db(`line_pending_transactions?select=*&line_user_id=eq.${encodeURIComponent(lineId)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`));
     const draft = drafts?.[0];
     if (!draft) { await reply(token, "ไม่มีรายการที่รอแก้ไข หรือรายการหมดอายุแล้วครับ ส่งรายการใหม่ได้เลย"); return; }
@@ -106,7 +106,7 @@ async function handle(event: any) {
     else if (text === "ธีจ่าย") patch = { paid_by: ownerId, split_mode: "personal", thee_share: null, beam_share: null };
     else if (text === "บีมจ่าย") patch = { paid_by: memberId, split_mode: "personal", thee_share: null, beam_share: null };
     else {
-      const m = text.match(/^ธี\s*(\d+(?:\\.\d{1,2})?)\s*(?:บาท)?\s*บีม\s*(\d+(?:\\.\d{1,2})?)$/);
+      const m = text.match(/^ธี\s*(\d+(?:\.\d{1,2})?)\s*(?:บาท)?\s*บีม\s*(\d+(?:\.\d{1,2})?)$/);
       const theeShare = Number(m?.[1]), beamShare = Number(m?.[2]);
       if (!m || Math.abs(theeShare + beamShare - Number(draft.amount)) > 0.001) {
         await reply(token, `ยอดแบ่งต้องรวมกันเท่ากับ ${Number(draft.amount).toLocaleString("th-TH")} บาท เช่น ธี 70 บีม 50`); return;
