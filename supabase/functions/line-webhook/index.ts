@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const channelSecret = Deno.env.get("LINE_CHANNEL_SECRET") ?? "";
 const channelAccessToken = Deno.env.get("LINE_CHANNEL_ACCESS_TOKEN") ?? "";
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const serviceRoleKey = Deno.env.get("KAPOOK_SERVICE_ROLE_KEY") ?? "";
 
 const headers = {
   apikey: serviceRoleKey,
