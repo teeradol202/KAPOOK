@@ -94,7 +94,7 @@ async function handle(event: any) {
   }
 
   // Edit the current draft before confirmation.
-  if (/^(?:หาร2|หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(compactText) || /^ธี\d+(?:\.\d{1,2})?บีม\d+(?:\.\d{1,2})?$/.test(compactText)) {
+  if (/^(?:หาร2|หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(compactText) || /^ธี\d+(?:\.\d{1,2})?%?บีม\d+(?:\.\d{1,2})?%?$/.test(compactText)) {
     const drafts = await data(await db(`line_pending_transactions?select=*&line_user_id=eq.${encodeURIComponent(lineId)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`));
     const draft = drafts?.[0];
     if (!draft) { await reply(token, "ไม่มีรายการที่รอแก้ไข หรือรายการหมดอายุแล้วครับ ส่งรายการใหม่ได้เลย"); return; }
@@ -117,7 +117,7 @@ async function handle(event: any) {
     await data(await db(`line_pending_transactions?id=eq.${draft.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) }));
     const updated = { ...draft, ...patch };
     const payerName = updated.paid_by === ownerId ? "ธี" : "บีม";
-    const splitText = updated.split_mode === "equal" ? "หาร 50:50" : updated.split_mode === "custom" ? `ธี ${updated.thee_share} บาท / บีม ${updated.beam_share} บาท` : `ส่วนตัว 100% (${payerName})`;
+    const splitText = updated.split_mode === "equal" ? "หาร 50:50" : updated.split_mode === "custom" ? `${updated.custom_thee_percent != null ? `ธี ${updated.custom_thee_percent}%` : "ธี"} (${Number(updated.thee_share).toLocaleString("th-TH")} บาท) / ${updated.custom_beam_percent != null ? `บีม ${updated.custom_beam_percent}%` : "บีม"} (${Number(updated.beam_share).toLocaleString("th-TH")} บาท)` : `ส่วนตัว 100% (${payerName})`;
     await reply(token, `แก้ไขรายการแล้ว 💗\nรายละเอียด: ${updated.description}\nจำนวน: ${Number(updated.amount).toLocaleString("th-TH")} บาท\nผู้จ่าย: ${payerName}\nการแบ่ง: ${splitText}\n\nตอบ ยืนยัน เพื่อบันทึก หรือ ยกเลิก เพื่อทิ้งรายการ`);
     return;
   }
@@ -178,7 +178,7 @@ async function handle(event: any) {
   }));
   const payerName = paidBy === ownerId ? "ธี" : "บีม";
   const categoryName = cats.find((c:any) => c.id === categoryId)?.name ?? "ยังไม่ระบุ";
-  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nจำนวน: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่าย/รับ: ${payerName}\nการแบ่ง: ${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: ${draft.transaction_date}\n\nแก้ไขได้: “หารสอง”, “ธีจ่าย”, “บีมจ่าย”, “ส่วนตัว” หรือกำหนดเอง เช่น “ธี 70 บีม 50”\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
+  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nจำนวน: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่าย/รับ: ${payerName}\nการแบ่ง: ${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: ${draft.transaction_date}\n\nแก้ไขได้: “หารสอง”, “ธีจ่าย”, “บีมจ่าย”, “ส่วนตัว” หรือกำหนดเปอร์เซ็นต์ เช่น “ธี 70% บีม 30%”\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
 }
 
 Deno.serve(async (req) => {
