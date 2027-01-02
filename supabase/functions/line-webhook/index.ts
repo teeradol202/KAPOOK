@@ -73,6 +73,7 @@ async function handle(event: any) {
   if (!lineId) { await reply(token, "กรุณาส่งข้อความในแชตส่วนตัวกับ KAPOOK นะครับ"); return; }
   const text = String(event.message?.text ?? "").trim();
   const compactText = text.replace(/\s+/g, "").replace(/บาท/g, "");
+  const fixedAmountCommand = text.replace(/\s+/g, "").match(/^(ธี|บีม)(\d+(?:\.\d{1,2})?)บาท$/);
   const connRows = await data(await db(`line_user_connections?select=user_id,household_id&line_user_id=eq.${encodeURIComponent(lineId)}&limit=1`));
   const conn = connRows?.[0];
 
@@ -98,7 +99,8 @@ async function handle(event: any) {
     /^(?:หาร2|หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(compactText) ||
     /^ธี\d+(?:\.\d{1,2})?%?$/.test(compactText) ||
     /^บีม\d+(?:\.\d{1,2})?%?$/.test(compactText) ||
-    /^ธี\d+(?:\.\d{1,2})?%?บีม\d+(?:\.\d{1,2})?%?$/.test(compactText);
+    /^ธี\d+(?:\.\d{1,2})?%?บีม\d+(?:\.\d{1,2})?%?$/.test(compactText) ||
+    Boolean(fixedAmountCommand);
   if (isSplitCommand) {
     const drafts = await data(await db(`line_pending_transactions?select=*&line_user_id=eq.${encodeURIComponent(lineId)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`));
     const draft = drafts?.[0];
@@ -128,7 +130,13 @@ async function handle(event: any) {
       let theeValue = 0;
       let beamValue = 0;
       let percentLabel = "";
-      if (singleThee || singleBeam) {
+      if (fixedAmountCommand) {
+        const fixed = Number(fixedAmountCommand[2]);
+        const total = Number(draft.amount);
+        if (fixed > total) { await reply(token, `ยอดของ ${fixedAmountCommand[1]} ต้องไม่เกินยอดรวม ${total.toLocaleString("th-TH")} บาทครับ`); return; }
+        theeValue = fixedAmountCommand[1] === "ธี" ? fixed : Number((total - fixed).toFixed(2));
+        beamValue = fixedAmountCommand[1] === "บีม" ? fixed : Number((total - fixed).toFixed(2));
+      } else if (singleThee || singleBeam) {
         const percent = Number((singleThee ?? singleBeam)![1]);
         if (percent > 100) { await reply(token, "เปอร์เซ็นต์ต้องอยู่ระหว่าง 0–100% ครับ"); return; }
         const theePercent = singleThee ? percent : 100 - percent;
@@ -155,7 +163,7 @@ async function handle(event: any) {
           beamValue = second;
         }
       } else {
-        await reply(token, "รูปแบบไม่ถูกต้องครับ ใช้ ธี 70% หรือ บีม 30%"); return;
+        await reply(token, "รูปแบบไม่ถูกต้องครับ ใช้ ธี 70%, บีม 30% หรือ ธี 500 บาท"); return;
       }
       patch = { split_mode: "custom", thee_share: theeValue, beam_share: beamValue };
       splitText = `${percentLabel ? percentLabel + " — " : ""}ธี ${theeValue.toLocaleString("th-TH")} บาท / บีม ${beamValue.toLocaleString("th-TH")} บาท`;
@@ -223,7 +231,7 @@ async function handle(event: any) {
   }));
   const payerName = paidBy === ownerId ? "ธี" : "บีม";
   const categoryName = cats.find((c:any) => c.id === categoryId)?.name ?? "ยังไม่ระบุ";
-  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nจำนวน: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่าย/รับ: ${payerName}\nการแบ่ง: ${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: ${draft.transaction_date}\n\nแก้ไขได้: “หารสอง”, “ธีจ่าย”, “บีมจ่าย”, “ส่วนตัว” หรือกำหนดเปอร์เซ็นต์ เช่น “ธี 70%” หรือ “บีม 30%”\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
+  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nจำนวน: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่าย/รับ: ${payerName}\nการแบ่ง: ${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: ${draft.transaction_date}\n\nแก้ไขได้: “หารสอง”, “ธีจ่าย”, “บีมจ่าย”, “ส่วนตัว” หรือกำหนดสัดส่วน เช่น “ธี 70%”, “บีม 30%” หรือ “ธี 500 บาท”\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
 }
 
 Deno.serve(async (req) => {
