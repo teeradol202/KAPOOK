@@ -44,7 +44,7 @@ function parse(text: string) {
   if (!(amount > 0) || !Number.isFinite(amount)) return null;
   const type = /รายรับ|เงินเดือน|เงินเข้า|รายได้|โบนัส|รับเงิน|ขายได้/.test(text) ? "income" : "expense";
   const payerHint = /บีม/.test(text) ? "beam" : /ธี/.test(text) ? "thee" : null;
-  const splitMode = type === "income" || /ส่วนตัว|ไม่หาร|คนเดียว/.test(text) ? "personal" : "equal";
+  const splitMode = type === "income" || /ส่วนตัว|ไม่หาร|คนเดียว/.test(text) ? "personal" : (/หารสอง|หารครึ่ง|หารเท่าๆกัน/.test(text) ? "equal" : "personal");
   const description = text
     .replace(/(\d+(?:\.\d{1,2})?)\s*(?:บาท|บ)?/, " ")
     .replace(/รายจ่าย|รายรับ|เงินเดือน|เงินเข้า|รายได้|โบนัส|รับเงิน|ขายได้|บีม|ธี|จ่าย|รับ|ส่วนตัว|ไม่หาร|คนเดียว|หารครึ่ง|หารเท่าๆกัน/g, " ")
@@ -92,6 +92,35 @@ async function handle(event: any) {
     return;
   }
 
+  // Edit the current draft before confirmation.
+  if (/^(หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(text) || /^ธี\\s*\\d+(?:\\.\\d{1,2})?\\s*(?:บาท)?\\s*บีม\\s*\\d+(?:\\.\\d{1,2})?$/.test(text)) {
+    const drafts = await data(await db(`line_pending_transactions?select=*&line_user_id=eq.${encodeURIComponent(lineId)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`));
+    const draft = drafts?.[0];
+    if (!draft) { await reply(token, "ไม่มีรายการที่รอแก้ไข หรือรายการหมดอายุแล้วครับ ส่งรายการใหม่ได้เลย"); return; }
+    const members = await data(await db(`household_members?select=user_id,role&household_id=eq.${draft.household_id}`));
+    const ownerId = members.find((x:any) => x.role === "owner")?.user_id;
+    const memberId = members.find((x:any) => x.role === "member")?.user_id;
+    let patch:any = {};
+    if (/^(หารสอง|หารครึ่ง|หารเท่าๆกัน)$/.test(text)) patch = { split_mode: "equal", thee_share: null, beam_share: null };
+    else if (/^(ส่วนตัว|ไม่หาร)$/.test(text)) patch = { split_mode: "personal", thee_share: null, beam_share: null };
+    else if (text === "ธีจ่าย") patch = { paid_by: ownerId, split_mode: "personal", thee_share: null, beam_share: null };
+    else if (text === "บีมจ่าย") patch = { paid_by: memberId, split_mode: "personal", thee_share: null, beam_share: null };
+    else {
+      const m = text.match(/^ธี\\s*(\\d+(?:\\.\\d{1,2})?)\\s*(?:บาท)?\\s*บีม\\s*(\\d+(?:\\.\\d{1,2})?)$/);
+      const theeShare = Number(m?.[1]), beamShare = Number(m?.[2]);
+      if (!m || Math.abs(theeShare + beamShare - Number(draft.amount)) > 0.001) {
+        await reply(token, `ยอดแบ่งต้องรวมกันเท่ากับ ${Number(draft.amount).toLocaleString("th-TH")} บาท เช่น ธี 70 บีม 50`); return;
+      }
+      patch = { split_mode: "custom", thee_share: theeShare, beam_share: beamShare };
+    }
+    await data(await db(`line_pending_transactions?id=eq.${draft.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) }));
+    const updated = { ...draft, ...patch };
+    const payerName = updated.paid_by === ownerId ? "ธี" : "บีม";
+    const splitText = updated.split_mode === "equal" ? "หาร 50:50" : updated.split_mode === "custom" ? `ธี ${updated.thee_share} บาท / บีม ${updated.beam_share} บาท` : `ส่วนตัว 100% (${payerName})`;
+    await reply(token, `แก้ไขรายการแล้ว 💗\nรายละเอียด: ${updated.description}\nจำนวน: ${Number(updated.amount).toLocaleString("th-TH")} บาท\nผู้จ่าย: ${payerName}\nการแบ่ง: ${splitText}\n\nตอบ ยืนยัน เพื่อบันทึก หรือ ยกเลิก เพื่อทิ้งรายการ`);
+    return;
+  }
+
   if (/^(ยกเลิก|ยกเลิกรายการ|cancel)$/i.test(text)) {
     await data(await db(`line_pending_transactions?line_user_id=eq.${encodeURIComponent(lineId)}`, { method: "DELETE" }));
     await reply(token, "ยกเลิกรายการที่รอยืนยันแล้วครับ"); return;
@@ -113,8 +142,8 @@ async function handle(event: any) {
       transaction_type: draft.transaction_type, description: draft.description,
       amount, transaction_date: draft.transaction_date, paid_by: draft.paid_by,
       split_mode: draft.split_mode,
-      thee_share: draft.split_mode === "equal" ? half : (isThee ? amount : 0),
-      beam_share: draft.split_mode === "equal" ? Number((amount-half).toFixed(2)) : (isThee ? 0 : amount),
+      thee_share: draft.split_mode === "equal" ? half : draft.split_mode === "custom" ? Number(draft.thee_share) : (isThee ? amount : 0),
+      beam_share: draft.split_mode === "equal" ? Number((amount-half).toFixed(2)) : draft.split_mode === "custom" ? Number(draft.beam_share) : (isThee ? 0 : amount),
       note: draft.note,
     };
     await data(await db("transactions", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(txn) }));
