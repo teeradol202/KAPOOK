@@ -47,7 +47,7 @@ function parse(text: string) {
   const splitMode = type === "income" || /ส่วนตัว|ไม่หาร|คนเดียว/.test(text) ? "personal" : (/หารสอง|หารครึ่ง|หารเท่าๆกัน/.test(text) ? "equal" : "personal");
   const description = text
     .replace(/(\d+(?:\.\d{1,2})?)\s*(?:บาท|บ)?/, " ")
-    .replace(/รายจ่าย|รายรับ|เงินเดือน|เงินเข้า|รายได้|โบนัส|รับเงิน|ขายได้|บีม|ธี|จ่าย|รับ|ส่วนตัว|ไม่หาร|คนเดียว|หารครึ่ง|หารเท่าๆกัน/g, " ")
+    .replace(/รายจ่าย|รายรับ|เงินเดือน|เงินเข้า|รายได้|โบนัส|รับเงิน|ขายได้|บีม|ธี|จ่าย|รับ|ส่วนตัว|ไม่หาร|คนเดียว|หารสอง|หารครึ่ง|หารเท่าๆกัน/g, " ")
     .replace(/\s+/g, " ").trim() || (type === "income" ? "รายรับ" : "รายจ่าย");
   return { amount, type, payerHint, splitMode, description };
 }
@@ -93,7 +93,7 @@ async function handle(event: any) {
   }
 
   // Edit the current draft before confirmation.
-  if (/^(หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(text) || /^ธี\\s*\\d+(?:\\.\\d{1,2})?\\s*(?:บาท)?\\s*บีม\\s*\\d+(?:\\.\\d{1,2})?$/.test(text)) {
+  if (/^(หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(text) || /^ธี\s*\d+(?:\\.\d{1,2})?\s*(?:บาท)?\s*บีม\s*\d+(?:\\.\d{1,2})?$/.test(text)) {
     const drafts = await data(await db(`line_pending_transactions?select=*&line_user_id=eq.${encodeURIComponent(lineId)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`));
     const draft = drafts?.[0];
     if (!draft) { await reply(token, "ไม่มีรายการที่รอแก้ไข หรือรายการหมดอายุแล้วครับ ส่งรายการใหม่ได้เลย"); return; }
@@ -106,7 +106,7 @@ async function handle(event: any) {
     else if (text === "ธีจ่าย") patch = { paid_by: ownerId, split_mode: "personal", thee_share: null, beam_share: null };
     else if (text === "บีมจ่าย") patch = { paid_by: memberId, split_mode: "personal", thee_share: null, beam_share: null };
     else {
-      const m = text.match(/^ธี\\s*(\\d+(?:\\.\\d{1,2})?)\\s*(?:บาท)?\\s*บีม\\s*(\\d+(?:\\.\\d{1,2})?)$/);
+      const m = text.match(/^ธี\s*(\d+(?:\\.\d{1,2})?)\s*(?:บาท)?\s*บีม\s*(\d+(?:\\.\d{1,2})?)$/);
       const theeShare = Number(m?.[1]), beamShare = Number(m?.[2]);
       if (!m || Math.abs(theeShare + beamShare - Number(draft.amount)) > 0.001) {
         await reply(token, `ยอดแบ่งต้องรวมกันเท่ากับ ${Number(draft.amount).toLocaleString("th-TH")} บาท เช่น ธี 70 บีม 50`); return;
@@ -177,7 +177,7 @@ async function handle(event: any) {
   }));
   const payerName = paidBy === ownerId ? "ธี" : "บีม";
   const categoryName = cats.find((c:any) => c.id === categoryId)?.name ?? "ยังไม่ระบุ";
-  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nจำนวน: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่าย/รับ: ${payerName}\nการแบ่ง: ${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: ${draft.transaction_date}\n\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
+  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nจำนวน: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่าย/รับ: ${payerName}\nการแบ่ง: ${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: ${draft.transaction_date}\n\nแก้ไขได้: “หารสอง”, “ธีจ่าย”, “บีมจ่าย”, “ส่วนตัว” หรือกำหนดเอง เช่น “ธี 70 บีม 50”\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
 }
 
 Deno.serve(async (req) => {
