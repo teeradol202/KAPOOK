@@ -171,7 +171,7 @@ async function handle(event: any) {
     await data(await db(`line_pending_transactions?id=eq.${draft.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) }));
     const updated = { ...draft, ...patch };
     const payerName = updated.paid_by === ownerId ? "ธี" : "บีม";
-    await reply(token, `แก้ไขรายการแล้ว 💗\nรายละเอียด: ${updated.description}\nจำนวน: ${Number(updated.amount).toLocaleString("th-TH")} บาท\nผู้จ่าย: ${payerName}\nการแบ่ง: ${splitText}\n\nตอบ ยืนยัน เพื่อบันทึก หรือ ยกเลิก เพื่อทิ้งรายการ`);
+    await reply(token, `แก้ไขรายการแล้ว 💗\nรายละเอียด: ${updated.description}\nยอดรวม: ${Number(updated.amount).toLocaleString("th-TH")} บาท\nผู้จ่ายเงินจริง: ${payerName} (${Number(updated.amount).toLocaleString("th-TH")} บาท)\nรับผิดชอบ: ${splitText}\n\nตอบ ยืนยัน เพื่อบันทึก หรือ ยกเลิก เพื่อทิ้งรายการ`);
     return;
   }
 
@@ -191,18 +191,23 @@ async function handle(event: any) {
     const amount = Number(draft.amount);
     const isThee = draft.paid_by === ownerId;
     const half = Number((amount / 2).toFixed(2));
+    const theeShare = draft.split_mode === "equal" ? half : draft.split_mode === "custom" ? Number(draft.thee_share) : (isThee ? amount : 0);
+    const beamShare = draft.split_mode === "equal" ? Number((amount-half).toFixed(2)) : draft.split_mode === "custom" ? Number(draft.beam_share) : (isThee ? 0 : amount);
+    if (!Number.isFinite(theeShare) || !Number.isFinite(beamShare) || theeShare < 0 || beamShare < 0 || Math.abs(theeShare + beamShare - amount) > 0.001) {
+      await reply(token, "ยอดรับผิดชอบรวมกันไม่ตรงกับยอดรายการ กรุณาแก้ไขการแบ่งก่อนยืนยันครับ"); return;
+    }
     const txn = {
       household_id: draft.household_id, category_id: draft.category_id,
       transaction_type: draft.transaction_type, description: draft.description,
       amount, transaction_date: draft.transaction_date, paid_by: draft.paid_by,
       split_mode: draft.split_mode,
-      thee_share: draft.split_mode === "equal" ? half : draft.split_mode === "custom" ? Number(draft.thee_share) : (isThee ? amount : 0),
-      beam_share: draft.split_mode === "equal" ? Number((amount-half).toFixed(2)) : draft.split_mode === "custom" ? Number(draft.beam_share) : (isThee ? 0 : amount),
+      thee_share: theeShare,
+      beam_share: beamShare,
       note: draft.note,
     };
     await data(await db("transactions", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(txn) }));
     await data(await db(`line_pending_transactions?id=eq.${draft.id}`, { method: "DELETE" }));
-    await reply(token, `บันทึกสำเร็จแล้ว 💗\n${draft.transaction_type === "income" ? "รายรับ" : "รายจ่าย"}: ${draft.description}\nจำนวน: ${amount.toLocaleString("th-TH")} บาท\nผู้จ่าย/รับ: ${isThee ? "ธี" : "บีม"}`);
+    await reply(token, `บันทึกสำเร็จแล้ว 💗\n${draft.transaction_type === "income" ? "รายรับ" : "รายจ่าย"}: ${draft.description}\nยอดรวม: ${amount.toLocaleString("th-TH")} บาท\nผู้จ่ายเงินจริง: ${isThee ? "ธี" : "บีม"} (${amount.toLocaleString("th-TH")} บาท)\nรับผิดชอบ: ธี ${theeShare.toLocaleString("th-TH")} บาท / บีม ${beamShare.toLocaleString("th-TH")} บาท`);
     return;
   }
 
@@ -231,7 +236,7 @@ async function handle(event: any) {
   }));
   const payerName = paidBy === ownerId ? "ธี" : "บีม";
   const categoryName = cats.find((c:any) => c.id === categoryId)?.name ?? "ยังไม่ระบุ";
-  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nจำนวน: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่าย/รับ: ${payerName}\nการแบ่ง: ${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: ${draft.transaction_date}\n\nแก้ไขได้: “หารสอง”, “ธีจ่าย”, “บีมจ่าย”, “ส่วนตัว” หรือกำหนดสัดส่วน เช่น “ธี 70%”, “บีม 30%” หรือ “ธี 500 บาท”\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
+  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nยอดรวม: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่ายเงินจริง: ${payerName} (${parsed.amount.toLocaleString("th-TH")} บาท)\nการแบ่งความรับผิดชอบ: ${parsed.splitMode === "equal" ? "ธี 50% / บีม 50%" : `ส่วนตัว 100% (${payerName})`}\nวันที่: ${draft.transaction_date}\n\nแก้ไขได้: “หารสอง”, “ธีจ่าย”, “บีมจ่าย”, “ส่วนตัว” หรือกำหนดสัดส่วน เช่น “ธี 70%”, “บีม 30%” หรือ “ธี 500 บาท”\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
 }
 
 Deno.serve(async (req) => {
