@@ -93,7 +93,7 @@ async function handle(event: any) {
   }
 
   // Edit the current draft before confirmation.
-  if (/^(?:หาร\s*2|หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(text) || /^ธี\s*\d+(?:\.\d{1,2})?\s*(?:บาท)?\s*บีม\s*\d+(?:\.\d{1,2})?$/.test(text)) {
+  if (/^(?:หาร\s*2\s*(?:บาท)?|หารสอง|หารครึ่ง|หารเท่าๆกัน|ส่วนตัว|ไม่หาร|ธีจ่าย|บีมจ่าย)$/.test(text) || /^ธี\s*\d+(?:\.\d{1,2})?\s*(?:บาท)?\s*บีม\s*\d+(?:\.\d{1,2})?$/.test(text)) {
     const drafts = await data(await db(`line_pending_transactions?select=*&line_user_id=eq.${encodeURIComponent(lineId)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`));
     const draft = drafts?.[0];
     if (!draft) { await reply(token, "ไม่มีรายการที่รอแก้ไข หรือรายการหมดอายุแล้วครับ ส่งรายการใหม่ได้เลย"); return; }
@@ -101,7 +101,7 @@ async function handle(event: any) {
     const ownerId = members.find((x:any) => x.role === "owner")?.user_id;
     const memberId = members.find((x:any) => x.role === "member")?.user_id;
     let patch:any = {};
-    if (/^(?:หาร\s*2|หารสอง|หารครึ่ง|หารเท่าๆกัน)$/.test(text)) patch = { split_mode: "equal", thee_share: null, beam_share: null };
+    if (/^(?:หาร\s*2\s*(?:บาท)?|หารสอง|หารครึ่ง|หารเท่าๆกัน)$/.test(text)) patch = { split_mode: "equal", thee_share: null, beam_share: null };
     else if (/^(ส่วนตัว|ไม่หาร)$/.test(text)) patch = { split_mode: "personal", thee_share: null, beam_share: null };
     else if (text === "ธีจ่าย") patch = { paid_by: ownerId, split_mode: "personal", thee_share: null, beam_share: null };
     else if (text === "บีมจ่าย") patch = { paid_by: memberId, split_mode: "personal", thee_share: null, beam_share: null };
