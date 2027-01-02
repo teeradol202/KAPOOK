@@ -7,26 +7,26 @@ const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 const headers = {
   apikey: serviceRoleKey,
-  Authorization: \`Bearer \${serviceRoleKey}\`,
+  Authorization: `Bearer ${serviceRoleKey}`,
   "Content-Type": "application/json",
 };
 
 async function db(path: string, init: RequestInit = {}) {
   if (!supabaseUrl || !serviceRoleKey) throw new Error("Supabase server credentials unavailable");
-  return await fetch(\`\${supabaseUrl}/rest/v1/\${path}\`, {
+  return await fetch(`${supabaseUrl}/rest/v1/${path}`, {
     ...init, headers: { ...headers, ...(init.headers ?? {}) },
   });
 }
 async function data(res: Response) {
   const body = await res.text();
-  if (!res.ok) throw new Error(\`DB \${res.status}: \${body}\`);
+  if (!res.ok) throw new Error(`DB ${res.status}: ${body}`);
   return body ? JSON.parse(body) : null;
 }
 async function reply(token: string, text: string) {
   if (!token || !channelAccessToken) return;
   const res = await fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: \`Bearer \${channelAccessToken}\` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${channelAccessToken}` },
     body: JSON.stringify({ replyToken: token, messages: [{ type: "text", text }] }),
   });
   if (!res.ok) console.error("LINE reply failed:", res.status, await res.text());
@@ -34,7 +34,7 @@ async function reply(token: string, text: string) {
 function todayBangkok() {
   const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const v = (t: string) => p.find(x => x.type === t)?.value ?? "";
-  return \`\${v("year")}-\${v("month")}-\${v("day")}\`;
+  return `${v("year")}-${v("month")}-${v("day")}`;
 }
 function parse(text: string) {
   const normalized = text.replace(/,/g, "");
@@ -72,7 +72,7 @@ async function handle(event: any) {
   const lineId = event.source?.userId;
   if (!lineId) { await reply(token, "กรุณาส่งข้อความในแชตส่วนตัวกับ KAPOOK นะครับ"); return; }
   const text = String(event.message?.text ?? "").trim();
-  const connRows = await data(await db(\`line_user_connections?select=user_id,household_id&line_user_id=eq.\${encodeURIComponent(lineId)}&limit=1\`));
+  const connRows = await data(await db(`line_user_connections?select=user_id,household_id&line_user_id=eq.${encodeURIComponent(lineId)}&limit=1`));
   const conn = connRows?.[0];
 
   if (!conn) {
@@ -93,15 +93,15 @@ async function handle(event: any) {
   }
 
   if (/^(ยกเลิก|ยกเลิกรายการ|cancel)$/i.test(text)) {
-    await data(await db(\`line_pending_transactions?line_user_id=eq.\${encodeURIComponent(lineId)}\`, { method: "DELETE" }));
+    await data(await db(`line_pending_transactions?line_user_id=eq.${encodeURIComponent(lineId)}`, { method: "DELETE" }));
     await reply(token, "ยกเลิกรายการที่รอยืนยันแล้วครับ"); return;
   }
 
   if (/^(ยืนยัน|ตกลง|บันทึก|confirm)$/i.test(text)) {
-    const drafts = await data(await db(\`line_pending_transactions?select=*&line_user_id=eq.\${encodeURIComponent(lineId)}&expires_at=gt.\${encodeURIComponent(new Date().toISOString())}&limit=1\`));
+    const drafts = await data(await db(`line_pending_transactions?select=*&line_user_id=eq.${encodeURIComponent(lineId)}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`));
     const draft = drafts?.[0];
     if (!draft) { await reply(token, "ไม่มีรายการที่รอยืนยัน หรือรายการหมดอายุแล้วครับ ส่งรายการใหม่ได้เลย"); return; }
-    const members = await data(await db(\`household_members?select=user_id,role&household_id=eq.\${draft.household_id}\`));
+    const members = await data(await db(`household_members?select=user_id,role&household_id=eq.${draft.household_id}`));
     const ownerId = members.find((x:any) => x.role === "owner")?.user_id;
     const memberId = members.find((x:any) => x.role === "member")?.user_id;
     if (!ownerId || !memberId) throw new Error("Household member roles missing");
@@ -118,8 +118,8 @@ async function handle(event: any) {
       note: draft.note,
     };
     await data(await db("transactions", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(txn) }));
-    await data(await db(\`line_pending_transactions?id=eq.\${draft.id}\`, { method: "DELETE" }));
-    await reply(token, \`บันทึกสำเร็จแล้ว 💗\n\${draft.transaction_type === "income" ? "รายรับ" : "รายจ่าย"}: \${draft.description}\nจำนวน: \${amount.toLocaleString("th-TH")} บาท\nผู้จ่าย/รับ: \${isThee ? "ธี" : "บีม"}\`);
+    await data(await db(`line_pending_transactions?id=eq.${draft.id}`, { method: "DELETE" }));
+    await reply(token, `บันทึกสำเร็จแล้ว 💗\n${draft.transaction_type === "income" ? "รายรับ" : "รายจ่าย"}: ${draft.description}\nจำนวน: ${amount.toLocaleString("th-TH")} บาท\nผู้จ่าย/รับ: ${isThee ? "ธี" : "บีม"}`);
     return;
   }
 
@@ -128,12 +128,12 @@ async function handle(event: any) {
     await reply(token, "พิมพ์รายการพร้อมจำนวนเงินได้เลย เช่น\n• กินข้าว 120 บาท\n• บีมจ่ายค่ากาแฟ 85 บาท\n• เงินเดือนเข้า 25000 บาท\n\nตอบ ยืนยัน เพื่อบันทึก หรือ ยกเลิก เพื่อทิ้งรายการ");
     return;
   }
-  const members = await data(await db(\`household_members?select=user_id,role&household_id=eq.\${conn.household_id}\`));
+  const members = await data(await db(`household_members?select=user_id,role&household_id=eq.${conn.household_id}`));
   const ownerId = members.find((x:any) => x.role === "owner")?.user_id;
   const memberId = members.find((x:any) => x.role === "member")?.user_id;
   if (!ownerId || !memberId) throw new Error("Household member roles missing");
   const paidBy = parsed.payerHint === "beam" ? memberId : parsed.payerHint === "thee" ? ownerId : conn.user_id;
-  const cats = await data(await db(\`categories?select=id,name,type&household_id=eq.\${conn.household_id}&is_active=eq.true\`));
+  const cats = await data(await db(`categories?select=id,name,type&household_id=eq.${conn.household_id}&is_active=eq.true`));
   const categoryId = findCategory(text, cats, parsed.type);
   const draft = {
     household_id: conn.household_id, user_id: conn.user_id, line_user_id: lineId,
@@ -148,7 +148,7 @@ async function handle(event: any) {
   }));
   const payerName = paidBy === ownerId ? "ธี" : "บีม";
   const categoryName = cats.find((c:any) => c.id === categoryId)?.name ?? "ยังไม่ระบุ";
-  await reply(token, \`ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: \${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: \${parsed.description}\nจำนวน: \${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: \${categoryName}\nผู้จ่าย/รับ: \${payerName}\nการแบ่ง: \${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: \${draft.transaction_date}\n\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)\`);
+  await reply(token, `ตรวจสอบรายการก่อนบันทึก 💗\nประเภท: ${parsed.type === "income" ? "รายรับ" : "รายจ่าย"}\nรายละเอียด: ${parsed.description}\nจำนวน: ${parsed.amount.toLocaleString("th-TH")} บาท\nหมวดหมู่: ${categoryName}\nผู้จ่าย/รับ: ${payerName}\nการแบ่ง: ${parsed.splitMode === "equal" ? "หาร 50:50" : "ส่วนตัว 100%"}\nวันที่: ${draft.transaction_date}\n\nตอบ “ยืนยัน” เพื่อบันทึก หรือ “ยกเลิก” เพื่อทิ้งรายการ (หมดอายุใน 15 นาที)`);
 }
 
 Deno.serve(async (req) => {
