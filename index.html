@@ -67,6 +67,7 @@ input,select,textarea{transition:border-color .18s ease,box-shadow .18s ease,bac
   </div>
  </section>
  <section id="settings" class="tabpage hidden">
+  <div class="card" style="margin-bottom:14px"><div class="sectionhead"><h2>เชื่อมต่อ LINE 💬</h2><span class="pill">ใช้รหัสครั้งเดียว</span></div><p style="color:var(--muted);margin-top:0">สร้างรหัสจากบัญชีนี้ แล้วส่งรหัสให้ KAPOOK ใน LINE เพื่อเชื่อมบัญชี รหัสมีอายุ 10 นาที</p><div id="lineLinkStatus" class="notice">กำลังตรวจสอบสถานะ...</div><div id="lineLinkCodeWrap" class="hidden"><label>รหัสเชื่อมบัญชี</label><div class="toolbar" style="align-items:center"><input id="lineLinkCode" readonly style="font-size:20px;font-weight:800;letter-spacing:2px;max-width:230px"><button class="ghost" id="copyLineCode">คัดลอกรหัส</button></div><small id="lineLinkExpiry" style="color:var(--muted)">ส่งรหัสนี้ไปที่แชต KAPOOK ใน LINE ภายใน 10 นาที</small></div><button class="primary" id="createLineCode" style="margin-top:10px">สร้างรหัสเชื่อม LINE</button></div>
   <div class="card"><div class="sectionhead"><h2>⚙️ ตั้งค่าเว็บไซต์ · จัดการหมวดหมู่</h2></div>
    <div class="formgrid"><div><label>ชื่อหมวดหมู่</label><input id="catName" placeholder="ชื่อหมวดหมู่"></div><div><label>ประเภท</label><select id="catType"><option value="expense">รายจ่าย</option><option value="income">รายรับ</option></select></div></div>
    <button class="primary" id="addCat" style="margin-top:12px">เพิ่มหมวดหมู่</button>
@@ -99,7 +100,7 @@ async function loadBase(){
  if(!owner||!member)throw new Error('role สมาชิกไม่ตรงกับ owner/member กรุณาตรวจสอบ household_members');
  theeId=owner.user_id;beamId=member.user_id;role=mem.role;
  $('whoami').textContent=(user.id===theeId?'ธี':'บีม')+' · '+user.email;
- await Promise.all([loadCats(),loadTxns(),loadRepayments(),loadGoals()]);
+ await Promise.all([loadCats(),loadTxns(),loadRepayments(),loadGoals(),loadLineStatus()]);
 }
 async function loadCats(){
  const {data,error}=await sb.from('categories').select('id,name,type,icon,is_active').eq('household_id',householdId).eq('is_active',true).order('name');
@@ -181,6 +182,28 @@ async function saveTxn(){
  const {error}=await q;if(error)return msg(error.message,true);
  $('txnForm').classList.add('hidden');await loadTxns();msg('บันทึกข้อมูลเรียบร้อย');
 }
+
+async function loadLineStatus(){
+ const {data,error}=await sb.from('line_user_connections').select('id,linked_at').maybeSingle();
+ if(error){$('lineLinkStatus').textContent='ตรวจสอบสถานะ LINE ไม่สำเร็จ: '+error.message;return}
+ const linked=!!data;
+ $('lineLinkStatus').textContent=linked?'เชื่อม LINE กับบัญชีนี้แล้ว 💗 · '+new Date(data.linked_at).toLocaleString('th-TH'):'ยังไม่ได้เชื่อม LINE กับบัญชีนี้';
+ $('createLineCode').disabled=linked;
+ $('createLineCode').textContent=linked?'เชื่อมบัญชีแล้ว':'สร้างรหัสเชื่อม LINE';
+ if(linked)$('lineLinkCodeWrap').classList.add('hidden');
+}
+async function createLineLinkCode(){
+ const btn=$('createLineCode');btn.disabled=true;btn.textContent='กำลังสร้างรหัส...';
+ const {data,error}=await sb.rpc('create_line_link_code');
+ if(error){btn.disabled=false;btn.textContent='สร้างรหัสเชื่อม LINE';return msg('สร้างรหัสไม่สำเร็จ: '+error.message,true)}
+ const item=Array.isArray(data)?data[0]:data;
+ if(!item?.code){btn.disabled=false;btn.textContent='สร้างรหัสเชื่อม LINE';return msg('ไม่ได้รับรหัสจากระบบ กรุณาลองใหม่',true)}
+ $('lineLinkCode').value=item.code;
+ $('lineLinkCodeWrap').classList.remove('hidden');
+ $('lineLinkExpiry').textContent='รหัสหมดอายุ '+new Date(item.expires_at).toLocaleTimeString('th-TH')+' · ส่งรหัสนี้ไปที่แชต KAPOOK ใน LINE';
+ btn.disabled=false;btn.textContent='สร้างรหัสใหม่';
+}
+
 let lastNonSettingsTab='overview';function switchTab(tab){if(tab!=='settings')lastNonSettingsTab=tab;document.querySelectorAll('.tabpage').forEach(x=>x.classList.toggle('hidden',x.id!==tab));document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab===tab))}
 document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));$('settingsBtn').onclick=()=>switchTab($('settings').classList.contains('hidden')?'settings':lastNonSettingsTab);
 $('loginBtn').onclick=async()=>{const {data,error}=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(error)return loginMsg(error.message,true);user=data.user;try{await loadBase();showApp()}catch(e){await sb.auth.signOut();loginMsg(e.message,true)}};
@@ -188,6 +211,7 @@ $('resetBtn').onclick=async()=>{const email=$('email').value.trim();if(!email)re
 $('logoutBtn').onclick=async()=>{await sb.auth.signOut();user=null;showLogin()};
 $('newTxn').onclick=()=>openForm();$('saveTxn').onclick=saveTxn;$('cancelTxn').onclick=()=>$('txnForm').classList.add('hidden');
 $('type').onchange=fillCategorySelect;$('monthSelect').value=new Date().toISOString().slice(0,7);$('monthSelect').onchange=renderOverview;$('txnMonth').value=new Date().toISOString().slice(0,7);$('txnMonth').onchange=()=>{$('txnDay').value='';renderTxns()};$('txnDay').onchange=()=>renderTxns();$('clearTxnFilter').onclick=()=>{$('txnDay').value='';$('txnMonth').value='';renderTxns()};$('repayDate').value=new Date().toISOString().slice(0,10);$('saveRepayment').onclick=async()=>{const amount=Number($('repayAmount').value);if(!Number.isFinite(amount)||amount<=0)return msg('กรอกจำนวนเงินให้ถูกต้อง',true);const from=$('repayFrom').value==='thee'?theeId:beamId,to=$('repayFrom').value==='thee'?beamId:theeId;const {error}=await sb.from('settlements').insert({household_id:householdId,from_user:from,to_user:to,amount,status:'settled',settled_at:new Date($('repayDate').value+'T12:00:00').toISOString(),note:$('repayNote').value.trim()||null});if(error)return msg(error.message,true);$('repayAmount').value='';$('repayNote').value='';await loadRepayments();msg('บันทึกการจ่ายคืนแล้ว')};$('addGoal').onclick=async()=>{const name=$('goalName').value.trim(),target=Number($('goalTarget').value);if(!name||!Number.isFinite(target)||target<=0)return msg('กรอกชื่อเป้าหมายและยอดให้ถูกต้อง',true);const {error}=await sb.from('savings_goals').insert({household_id:householdId,name,target_amount:target,created_by:user.id});if(error)return msg(error.message,true);$('goalName').value='';$('goalTarget').value='';await loadGoals();msg('สร้างเป้าหมายแล้ว')};$('splitMode').onchange=()=>$('customWrap').classList.toggle('hidden',$('splitMode').value!=='custom');
+$('createLineCode').onclick=createLineLinkCode;$('copyLineCode').onclick=async()=>{try{await navigator.clipboard.writeText($('lineLinkCode').value);msg('คัดลอกรหัสแล้ว')}catch(e){$('lineLinkCode').select();msg('เลือกข้อความรหัสแล้ว กรุณาคัดลอกด้วยตนเอง')}};
 $('addCat').onclick=async()=>{const name=$('catName').value.trim();if(!name)return msg('กรอกชื่อหมวดหมู่ก่อน',true);const {error}=await sb.from('categories').insert({household_id:householdId,name,type:$('catType').value,icon:'tag',is_active:true});if(error)return msg(error.message,true);$('catName').value='';await loadCats();msg('เพิ่มหมวดหมู่แล้ว')};
 (async()=>{const {data}=await sb.auth.getSession();if(data.session){user=data.session.user;try{await loadBase();showApp()}catch(e){loginMsg(e.message,true);await sb.auth.signOut()}}})();
 </script></body></html>
