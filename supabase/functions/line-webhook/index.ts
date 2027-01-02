@@ -73,7 +73,7 @@ async function handle(event: any) {
   if (!lineId) { await reply(token, "กรุณาส่งข้อความในแชตส่วนตัวกับ KAPOOK นะครับ"); return; }
   const text = String(event.message?.text ?? "").trim();
   const compactText = text.replace(/\s+/g, "").replace(/บาท/g, "");
-  const fixedAmountCommand = text.replace(/\s+/g, "").match(/^(ธี|บีม)(\d+(?:\.\d{1,2})?)บาท$/);
+  const fixedAmountCommand = compactText.match(/^(ธี|บีม)(\d+(?:\.\d{1,2})?)$/);
   const connRows = await data(await db(`line_user_connections?select=user_id,household_id&line_user_id=eq.${encodeURIComponent(lineId)}&limit=1`));
   const conn = connRows?.[0];
 
